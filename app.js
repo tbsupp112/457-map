@@ -37,7 +37,7 @@ const ROUTE_MILES_THRESHOLD_FEET = 0.10 * 5280;
 const LIVE_DISTANCE_MILES_THRESHOLD_FEET = 0.15 * 5280;
 const MAP_PREFERENCES_KEY = "457-property-map-preferences-v1";
 const MAP_PREFERENCES_VERSION = 2;
-const DATA_CACHE_VERSION = "20261123-1";
+const DATA_CACHE_VERSION = "20261124-2";
 const MAP_AUDIENCES = Object.freeze(["visitor", "owner"]);
 const HISTORICAL_IMAGERY_YEARS = Object.freeze(["2022", "2018", "2013", "2009"]);
 const DEFAULT_IMAGERY_YEAR = "2022";
@@ -233,7 +233,7 @@ const LAYER_DEFINITIONS = [
       ...(key === "contours" ? [{ key: "contourLabels", name: "contour-labels-pane", order: 32 }] : []),
     ] },
     getLayer: () => terrainLayers[key],
-    applyData: (data) => applyTerrainData(key, data[key]),
+    applyData: (data) => applyTerrainData(key, data[key], data.soilDescriptionMetadata),
   })),
   {
     key: "nearbyParcels",
@@ -1533,6 +1533,9 @@ async function loadLayerRegistry() {
   const manifestSources = new Map(
     manifest.sources.map((source) => [source.key, source]),
   );
+  const soilDescriptionMetadataPromise = loadSoilDescriptionMetadata(
+    manifest.metadata?.soil_descriptions?.path,
+  );
   const sourcePromises = new Map();
   const loadSourceByKey = (key) => {
     if (!sourcePromises.has(key)) {
@@ -1552,6 +1555,9 @@ async function loadLayerRegistry() {
       definition.sources.map(async (key) => [key, await loadSourceByKey(key)]),
     );
     const dataBySource = Object.fromEntries(sourceEntries);
+    if (definition.key === "soils") {
+      dataBySource.soilDescriptionMetadata = await soilDescriptionMetadataPromise;
+    }
     try {
       definition.applyData(dataBySource);
     } catch (error) {
@@ -1636,6 +1642,29 @@ async function loadManifestSource(source) {
     if (required) console.error(message, error);
     else console.warn(message, error);
     if (required) showRequiredDataNotice();
+    return null;
+  }
+}
+
+async function loadSoilDescriptionMetadata(path) {
+  if (typeof path !== "string" || !path.startsWith("data/terrain/")) return null;
+  try {
+    const response = await fetch(versionedDataUrl(path));
+    if (!response.ok) throw new Error(`network response ${response.status}`);
+    const metadata = await response.json();
+    if (
+      metadata?.schema_version !== 1
+      || metadata?.source?.dataset !== "SSURGO"
+      || metadata?.source?.service !== "Soil Data Access"
+      || !metadata.map_units
+      || typeof metadata.map_units !== "object"
+      || Array.isArray(metadata.map_units)
+    ) {
+      throw new Error("malformed soil-description metadata");
+    }
+    return metadata;
+  } catch (error) {
+    console.warn(`Optional soil-description metadata ${path} is unavailable.`, error);
     return null;
   }
 }
@@ -2418,7 +2447,7 @@ function syncTopographicContours() {
   updateTopographicStatusNotice();
 }
 
-function applyTerrainData(key, data) {
+function applyTerrainData(key, data, soilDescriptionMetadata = null) {
   const group = terrainLayers[key];
   group.clearLayers();
   if (key === "contours") {
@@ -2453,18 +2482,50 @@ function applyTerrainData(key, data) {
       style: { stroke: false, fillOpacity: 0.001 },
       onEachFeature(feature, layer) {
         if (key !== "soils") return;
-        const properties = feature.properties || {};
-        const content = document.createElement("div");
-        const title = document.createElement("strong");
-        title.textContent = properties.name || "Soil map unit";
-        const detail = document.createElement("div");
-        detail.textContent = `Survey: ${properties.survey_area || "unspecified"} · Map unit: ${properties.map_unit_key || properties.symbol || "unspecified"}`;
-        content.append(title, detail);
-        layer.bindPopup(content);
+        layer.bindPopup(createSoilPopupContent(
+          feature.properties || {},
+          soilDescriptionMetadata,
+        ));
       },
     }).addTo(group);
   }
   installMapLegend();
+}
+
+function createSoilPopupContent(properties, metadata) {
+  const key = String(properties.map_unit_key || "");
+  const symbol = typeof properties.symbol === "string" ? properties.symbol : "";
+  const survey = typeof properties.survey_area === "string" ? properties.survey_area : "";
+  const unit = metadata?.map_units?.[key];
+  const description = unit
+    && unit.map_unit_key === key
+    && unit.survey_area === survey
+    && unit.symbol === symbol
+    && typeof unit.name === "string"
+    && unit.name.trim()
+    && typeof unit.description === "string"
+    && unit.description.trim()
+    ? unit
+    : null;
+
+  const content = document.createElement("div");
+  content.className = "map-popup-content map-popup-content--standard soil-popup-content";
+  const title = document.createElement("strong");
+  title.textContent = description?.name || `Soil map unit ${symbol || "unknown"}`;
+  const code = document.createElement("span");
+  code.className = "soil-popup-map-unit-code";
+  code.textContent = `${symbol || "Map unit"} · Key ${key || "unavailable"}`;
+  const summary = document.createElement("p");
+  summary.className = "soil-popup-description";
+  summary.textContent = description?.description
+    || "A verified description is unavailable for this map unit.";
+  const footer = document.createElement("small");
+  footer.className = "soil-popup-footer";
+  footer.textContent = description
+    ? `Survey ${survey} · USDA NRCS SSURGO · Generalized map-unit information, not parcel-specific.`
+    : `Survey ${survey || "unspecified"} · Map unit key ${key || symbol || "unavailable"}`;
+  content.append(title, code, summary, footer);
+  return content;
 }
 
 function refreshContourLabels() {

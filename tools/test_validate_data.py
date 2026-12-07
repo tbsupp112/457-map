@@ -163,6 +163,31 @@ class ValidateDataTests(unittest.TestCase):
             unused_errors,
         )
 
+    def test_soil_description_keys_and_associations_are_validated(self) -> None:
+        def mutate_missing_key(root: Path) -> None:
+            path = root / "data" / "terrain" / "soil-descriptions.json"
+            data = json.loads(path.read_text(encoding="utf-8"))
+            data["map_units"].pop("295869")
+            path.write_text(json.dumps(data), encoding="utf-8")
+
+        missing_errors = self.validate_broken_copy(mutate_missing_key)
+        self.assertTrue(
+            any("map keys disagree with soils.geojson" in error for error in missing_errors),
+            missing_errors,
+        )
+
+        def mutate_wrong_symbol(root: Path) -> None:
+            path = root / "data" / "terrain" / "soil-descriptions.json"
+            data = json.loads(path.read_text(encoding="utf-8"))
+            data["map_units"]["295869"]["symbol"] = "BdE"
+            path.write_text(json.dumps(data), encoding="utf-8")
+
+        mapping_errors = self.validate_broken_copy(mutate_wrong_symbol)
+        self.assertTrue(
+            any("survey/symbol does not match soils.geojson" in error for error in mapping_errors),
+            mapping_errors,
+        )
+
     def test_non_placeholder_cam_site_positions_fail_informatively(self) -> None:
         def mutate(root: Path) -> None:
             path = root / "data" / "cams" / "cam-sites.geojson"

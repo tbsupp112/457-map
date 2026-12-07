@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "source": {
+    "agency": "USDA Natural Resources Conservation Service",
+    "dataset": "SSURGO",
+    "service": "Soil Data Access",
+    "survey_area": "NY113",
+    "query_url": "https://sdmdataaccess.sc.egov.usda.gov/Query.aspx",
+    "accessed_on": "2026-11-24",
+    "scope": "Generalized soil-survey map-unit information, not parcel-specific measurements. Component proportions and component-specific depths do not describe every point in a mapped polygon."
+  },
+  "map_units": {
+    "295867": {
+      "map_unit_key": "295867",
+      "survey_area": "NY113",
+      "symbol": "BdE",
+      "name": "Bice very bouldery fine sandy loam, steep",
+      "description": "Bice makes up 70% of this map unit and is listed as well drained, with a representative 30% slope. The official map-unit name describes very bouldery fine sandy loam on steep slopes. Smaller components are included, so local conditions can vary."
+    },
+    "295869": {
+      "map_unit_key": "295869",
+      "survey_area": "NY113",
+      "symbol": "BeE",
+      "name": "Bice-Woodstock very bouldery fine sandy loams, steep",
+      "description": "The major components are Bice (50%) and Woodstock (30%), each with a representative 30% slope. Bice is listed as well drained; Woodstock is somewhat excessively drained, with lithic bedrock recorded at 46 cm for that component. The map-unit name describes very bouldery fine sandy loams on steep slopes; component shares and depth do not apply uniformly across the mapped unit."
+    },
+    "295873": {
+      "map_unit_key": "295873",
+      "survey_area": "NY113",
+      "symbol": "ChB",
+      "name": "Charlton fine sandy loam, 3 to 8 percent slopes",
+      "description": "Charlton makes up 85% of this map unit and is listed as well drained, with a representative 6% slope. The official map-unit name describes fine sandy loam on 3 to 8 percent slopes. Minor components are present, so conditions can vary within the mapped unit."
+    }
+  }
+}

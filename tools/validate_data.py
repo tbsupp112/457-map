@@ -285,6 +285,113 @@ def profiles_match(first: Any, second: Any) -> bool:
     )
 
 
+def validate_soil_description_metadata(
+    root: Path,
+    manifest: dict[str, Any],
+    data_by_key: dict[str, Any],
+    report: ValidationReport,
+) -> None:
+    metadata = manifest.get("metadata", {})
+    configuration = metadata.get("soil_descriptions") if isinstance(metadata, dict) else None
+    relative_path_value = configuration.get("path") if isinstance(configuration, dict) else None
+    if not isinstance(relative_path_value, str) or not relative_path_value.strip():
+        report.error("data/manifest.json needs metadata.soil_descriptions.path")
+        return
+
+    relative_path = Path(relative_path_value)
+    if relative_path.is_absolute() or ".." in relative_path.parts:
+        report.error("Soil description metadata path must stay inside the publish folder")
+        return
+    path = (root / relative_path).resolve()
+    try:
+        path.relative_to(root)
+    except ValueError:
+        report.error("Soil description metadata path escapes the publish folder")
+        return
+    data = read_json(path, report)
+    if not isinstance(data, dict):
+        return
+    if data.get("schema_version") != 1:
+        report.error(f"{relative_path_value} needs schema_version 1")
+
+    source = data.get("source")
+    if not isinstance(source, dict):
+        report.error(f"{relative_path_value} needs a source object")
+    else:
+        if source.get("dataset") != "SSURGO" or source.get("service") != "Soil Data Access":
+            report.error(f"{relative_path_value} must identify USDA NRCS SSURGO / Soil Data Access")
+        if not isinstance(source.get("agency"), str) or not source["agency"].strip():
+            report.error(f"{relative_path_value} source needs an agency")
+        if not isinstance(source.get("survey_area"), str) or not source["survey_area"].strip():
+            report.error(f"{relative_path_value} source needs a survey area")
+        if not isinstance(source.get("scope"), str) or not source["scope"].strip():
+            report.error(f"{relative_path_value} source needs a scope qualification")
+        query_url = source.get("query_url")
+        if not isinstance(query_url, str) or not query_url.startswith(
+            "https://sdmdataaccess.sc.egov.usda.gov/"
+        ):
+            report.error(f"{relative_path_value} query_url must point to official NRCS Soil Data Access")
+        if not isinstance(source.get("accessed_on"), str) or not re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}", source["accessed_on"]
+        ):
+            report.error(f"{relative_path_value} source needs an ISO access date")
+
+    map_units = data.get("map_units")
+    if not isinstance(map_units, dict):
+        report.error(f"{relative_path_value} must contain map_units keyed by map-unit key")
+        return
+
+    soils = data_by_key.get("soils")
+    mapped_units: dict[str, tuple[str, str]] = {}
+    if isinstance(soils, dict) and isinstance(soils.get("features"), list):
+        for index, feature in enumerate(soils["features"], start=1):
+            properties = feature.get("properties") if isinstance(feature, dict) else None
+            if not isinstance(properties, dict):
+                continue
+            key = str(properties.get("map_unit_key") or "")
+            if not key:
+                continue
+            mapping = (
+                str(properties.get("survey_area") or ""),
+                str(properties.get("symbol") or ""),
+            )
+            previous = mapped_units.get(key)
+            if previous is not None and previous != mapping:
+                report.error(
+                    f"{relative_path_value} mapped key {key} has inconsistent survey/symbol values"
+                )
+            mapped_units[key] = mapping
+
+    if mapped_units and set(map_units) != set(mapped_units):
+        missing = sorted(set(mapped_units) - set(map_units))
+        extra = sorted(set(map_units) - set(mapped_units))
+        report.error(
+            f"{relative_path_value} map keys disagree with soils.geojson (missing {missing}; extra {extra})"
+        )
+
+    for key, unit in map_units.items():
+        if not re.fullmatch(r"\d+", key):
+            report.error(f"{relative_path_value} map-unit key {key!r} must contain digits only")
+            continue
+        location = f"{relative_path_value} map unit {key}"
+        if not isinstance(unit, dict):
+            report.error(f"{location} must be an object")
+            continue
+        if str(unit.get("map_unit_key") or "") != key:
+            report.error(f"{location} map_unit_key must match its index")
+        for field_name in ("survey_area", "symbol", "name", "description"):
+            value = unit.get(field_name)
+            if not isinstance(value, str) or not value.strip():
+                report.error(f"{location} needs a non-empty {field_name}")
+        expected_mapping = mapped_units.get(key)
+        if expected_mapping is not None and (
+            unit.get("survey_area"), unit.get("symbol")
+        ) != expected_mapping:
+            report.error(
+                f"{location} survey/symbol does not match soils.geojson"
+            )
+
+
 def validate_repository(root: Path = ROOT) -> ValidationReport:
     root = root.resolve()
     report = ValidationReport()
@@ -521,6 +628,7 @@ def validate_repository(root: Path = ROOT) -> ValidationReport:
             else:
                 report.error(f"{location} has an unsupported acreage basis")
 
+    validate_soil_description_metadata(root, manifest, data_by_key, report)
     validate_manifest_source_references(root, source_keys, report)
 
     cam_sites = data_by_key.get("camSites")

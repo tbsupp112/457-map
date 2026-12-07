@@ -10,6 +10,11 @@
     },
     "minimum_pin_separation_m": 3
   },
+  "metadata": {
+    "soil_descriptions": {
+      "path": "data/terrain/soil-descriptions.json"
+    }
+  },
   "sources": [
     {
       "key": "terrainSlope", "path": "data/terrain/slope.geojson", "format": "geojson",

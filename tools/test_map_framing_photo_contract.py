@@ -169,6 +169,12 @@ const invalid={isValid:()=>false};assert.equal(context.propertyContextBounds(inv
             r"width:\s*min\(210px, calc\(100vw - 108px\)\);",
         )
         self.assertRegex(
+            self.styles,
+            r"@media\s*\(min-width:\s*721px\)\s*\{\s*"
+            r"\.map-popup-content--standard\s*\{\s*"
+            r"width:\s*min\(280px, calc\(100vw - 108px\)\);",
+        )
+        self.assertRegex(
             self.app,
             r"if \(routes\.length === 0\) return \{ detail, standardPopupWidth: true \};",
         )

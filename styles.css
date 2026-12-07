@@ -435,6 +435,12 @@ button { font: inherit; }
   width: min(210px, calc(100vw - 108px));
 }
 
+@media (min-width: 721px) {
+  .map-popup-content--standard {
+    width: min(280px, calc(100vw - 108px));
+  }
+}
+
 .nearby-parcel-popup .map-popup-content {
   overflow-wrap: anywhere;
 }
@@ -445,6 +451,33 @@ button { font: inherit; }
   font-size: 1.05rem;
   font-weight: 750;
   line-height: 1.3;
+}
+
+.soil-popup-map-unit-code {
+  display: block;
+  margin-top: -3px;
+  color: #c4d0c8;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.soil-popup-content {
+  overflow-wrap: anywhere;
+}
+
+.soil-popup-description {
+  margin: 7px 0;
+  font-size: 0.82rem;
+  line-height: 1.42;
+}
+
+.soil-popup-footer {
+  display: block;
+  margin-top: 7px;
+  color: #c4d0c8;
+  font-size: 0.67rem;
+  line-height: 1.35;
 }
 
 .point-popup-photo {

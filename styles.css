@@ -453,15 +453,6 @@ button { font: inherit; }
   line-height: 1.3;
 }
 
-.soil-popup-map-unit-code {
-  display: block;
-  margin-top: -3px;
-  color: #c4d0c8;
-  font-size: 0.72rem;
-  font-weight: 700;
-  line-height: 1.3;
-}
-
 .soil-popup-content {
   overflow-wrap: anywhere;
 }
@@ -470,14 +461,6 @@ button { font: inherit; }
   margin: 7px 0;
   font-size: 0.82rem;
   line-height: 1.42;
-}
-
-.soil-popup-footer {
-  display: block;
-  margin-top: 7px;
-  color: #c4d0c8;
-  font-size: 0.67rem;
-  line-height: 1.35;
 }
 
 .point-popup-photo {
@@ -1004,7 +987,7 @@ button { font: inherit; }
 .map-weather-panel {
   position: relative;
   width: min(300px, calc(100vw - 96px));
-  max-height: calc(100dvh - 175px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  max-height: var(--map-panel-fit-max-height, calc(100dvh - 175px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
   overflow-y: auto;
   padding: 12px;
   border: var(--chrome-border);
@@ -1064,6 +1047,16 @@ button { font: inherit; }
   transform-origin: 50% 50%;
   transition: none;
 }
+.map-compass-toggle-wind {
+  pointer-events: none;
+}
+.map-compass-toggle-wind path {
+  fill: none;
+  stroke: #59d9d4;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .map-compass-toggle-arrow { fill: #a75c3c; stroke: #f2e4c5; stroke-width: 1.5; stroke-linejoin: round; }
 .map-compass-toggle-highlight { fill: none; stroke: #f2e4c5; stroke-width: 0.75; stroke-linecap: round; opacity: 0.88; }
 .map-compass-toggle-hub { fill: #34352d; stroke: #f2e4c5; stroke-width: 0.85; }
@@ -1089,6 +1082,15 @@ button { font: inherit; }
   text-shadow: 0 1px 3px rgba(15, 20, 17, 0.95), 0 0 6px rgba(15, 20, 17, 0.9);
 }
 .map-compass-panel[hidden] { display: none; }
+.map-panel--fit-scroll {
+  box-sizing: border-box;
+  max-height: var(--map-panel-fit-max-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+  scrollbar-gutter: stable;
+  touch-action: pan-y;
+}
 .map-compass-rose {
   width: min(184px, calc(100vw - 100px));
   height: auto;
@@ -1105,7 +1107,7 @@ button { font: inherit; }
 }
 .map-compass-rose:focus { outline: none; }
 .compass-dismiss-disk { fill: transparent; pointer-events: none; }
-.map-compass-rose:focus .compass-rose-focus-ring { opacity: 0.96; }
+.map-compass-rose:focus-visible .compass-rose-focus-ring { opacity: 0.96; }
 .compass-rose-halo { fill: none; stroke: rgba(18, 25, 21, 0.78); stroke-width: 3.5; }
 .compass-rose-ring { fill: none; stroke: #eee2c5; stroke-width: 1.5; }
 .compass-rose-ticks { fill: none; stroke: #e8d9b8; stroke-linecap: round; }
@@ -1298,6 +1300,85 @@ button { font: inherit; }
   line-height: 1.2;
   text-transform: uppercase;
   pointer-events: none;
+}
+
+.owner-map-view-actions {
+  padding-bottom: 7px;
+  border-bottom: 1px solid #d7d7d7;
+}
+
+.owner-map-view-heading {
+  margin: 7px 0 4px;
+  color: #4c6259;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.owner-map-view-buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.owner-map-view-button {
+  min-width: 0;
+  min-height: 34px;
+  padding: 6px 8px;
+  border: 1px solid #b9c1bd;
+  border-radius: 5px;
+  color: var(--shared-accent-deep);
+  background: #f5f7f6;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.owner-map-view-button:hover,
+.owner-map-view-button:focus-visible {
+  border-color: #648177;
+  background: var(--shared-text-on-dark);
+}
+
+.owner-map-view-button:focus-visible,
+.owner-surrounding-area > summary:focus-visible {
+  outline: 3px solid #37a987;
+  outline-offset: 2px;
+}
+
+.owner-map-view-button:disabled {
+  color: #727b77;
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.owner-surrounding-area {
+  margin-top: 6px;
+  padding-top: 2px;
+  border-top: 1px solid #d7d7d7;
+}
+
+.owner-surrounding-area > summary {
+  min-height: 36px;
+  padding: 7px 2px 5px;
+  color: #4c6259;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.owner-surrounding-area-controls {
+  padding-left: 6px;
+}
+
+.owner-surrounding-area-note {
+  max-width: 220px;
+  margin: 3px 2px 4px;
+  color: #59625e;
+  font-size: 11px;
+  line-height: 1.35;
 }
 
 .historical-imagery-section {
@@ -1570,6 +1651,13 @@ button { font: inherit; }
     margin: 7px 0;
   }
 
+  .owner-map-view-button,
+  .owner-surrounding-area > summary {
+    min-height: 42px;
+  }
+
+  .owner-map-view-button { font-size: 14px; }
+
   .layer-reset-section {
     margin-top: 8px;
     padding-top: 9px;
@@ -1611,7 +1699,7 @@ button { font: inherit; }
 }
 /* Optional terrain keys stay compact and scroll with the map legend. */
 .map-legend {
-  max-height: 46vh;
+  max-height: var(--map-panel-fit-max-height, 46vh);
   overflow-y: auto;
 }
 .terrain-legend {

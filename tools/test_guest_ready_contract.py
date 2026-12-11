@@ -117,7 +117,7 @@ class GuestReadyContractTests(unittest.TestCase):
         self.assertIn('className: "minor-landmark-marker"', self.app)
         self.assertIn('mapTypeHeading.textContent = "Map Type";', self.app)
         self.assertIn('appendGroup("Points",', self.app)
-        self.assertIn('appendGroup("Layers",', self.app)
+        self.assertRegex(self.app, r'appendGroup\(\s*"Layers",')
         self.assertNotIn('heading.textContent = "Experimental";', self.app)
         self.assertEqual(4, self.app.count("experimental: true"))
         self.assertIn('const isUnfinished = feature.properties?.condition === "unfinished";', self.app)

@@ -15,21 +15,24 @@
       "survey_area": "NY113",
       "symbol": "BdE",
       "name": "Bice very bouldery fine sandy loam, steep",
-      "description": "Bice makes up 70% of this map unit and is listed as well drained, with a representative 30% slope. The official map-unit name describes very bouldery fine sandy loam on steep slopes. Smaller components are included, so local conditions can vary."
+      "display_title": "BdE · Bouldery sandy soil on steep ground",
+      "description": "A mix of fine sand and finer soil, with many surface boulders. Water generally drains away well. This area is mapped on steep ground, so expect both a rocky surface and a substantial incline."
     },
     "295869": {
       "map_unit_key": "295869",
       "survey_area": "NY113",
       "symbol": "BeE",
       "name": "Bice-Woodstock very bouldery fine sandy loams, steep",
-      "description": "The major components are Bice (50%) and Woodstock (30%), each with a representative 30% slope. Bice is listed as well drained; Woodstock is somewhat excessively drained, with lithic bedrock recorded at 46 cm for that component. The map-unit name describes very bouldery fine sandy loams on steep slopes; component shares and depth do not apply uniformly across the mapped unit."
+      "display_title": "BeE · Bouldery soil with shallow rocky patches",
+      "description": "Fine sandy soil with many boulders on steep ground. Water drains away readily. Some patches have bedrock close to the surface, so the depth of soil can change noticeably within this area."
     },
     "295873": {
       "map_unit_key": "295873",
       "survey_area": "NY113",
       "symbol": "ChB",
       "name": "Charlton fine sandy loam, 3 to 8 percent slopes",
-      "description": "Charlton makes up 85% of this map unit and is listed as well drained, with a representative 6% slope. The official map-unit name describes fine sandy loam on 3 to 8 percent slopes. Minor components are present, so conditions can vary within the mapped unit."
+      "display_title": "ChB · Sandy loam on gentle slopes",
+      "description": "A mix of fine sand and finer soil on gently sloping ground. Water generally drains away well. The ground is gentler here than in the steep, bouldery areas nearby."
     }
   }
 }

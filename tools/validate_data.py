@@ -379,7 +379,7 @@ def validate_soil_description_metadata(
             continue
         if str(unit.get("map_unit_key") or "") != key:
             report.error(f"{location} map_unit_key must match its index")
-        for field_name in ("survey_area", "symbol", "name", "description"):
+        for field_name in ("survey_area", "symbol", "name", "display_title", "description"):
             value = unit.get(field_name)
             if not isinstance(value, str) or not value.strip():
                 report.error(f"{location} needs a non-empty {field_name}")

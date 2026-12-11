@@ -2,6 +2,18 @@
 
 const PROPERTY_BOUNDS_PADDING = [28, 28];
 const PROPERTY_CONTEXT_METERS = 60.96;
+const OWNER_LOCAL_AREA_BOUNDS = Object.freeze({
+  south: 43.350,
+  west: -73.867,
+  north: 43.367,
+  east: -73.817,
+});
+const OWNER_LOCAL_AREA_FIT_OPTIONS = Object.freeze({
+  paddingTopLeft: Object.freeze([40, 48]),
+  paddingBottomRight: Object.freeze([55, 48]),
+  maxZoom: 18,
+});
+const OWNER_SURROUNDING_AREA_LAYER_KEYS = Object.freeze(["soils", "nearbyParcels"]);
 const DEFAULT_MAX_ZOOM = 21;
 const RAPID_DOUBLE_TAP_MS = 250;
 const OFF_PROPERTY_MIN_DISTANCE_METERS = 4.5;
@@ -37,7 +49,7 @@ const ROUTE_MILES_THRESHOLD_FEET = 0.10 * 5280;
 const LIVE_DISTANCE_MILES_THRESHOLD_FEET = 0.15 * 5280;
 const MAP_PREFERENCES_KEY = "457-property-map-preferences-v1";
 const MAP_PREFERENCES_VERSION = 2;
-const DATA_CACHE_VERSION = "20261124-2";
+const DATA_CACHE_VERSION = "20261208-5";
 const MAP_AUDIENCES = Object.freeze(["visitor", "owner"]);
 const HISTORICAL_IMAGERY_YEARS = Object.freeze(["2022", "2018", "2013", "2009"]);
 const DEFAULT_IMAGERY_YEAR = "2022";
@@ -97,6 +109,11 @@ let featureHoverClearTimer = null;
 let openMapRouteDetails = null;
 let hidingPopupForRouteDetails = false;
 let infoButton = null;
+let ownerMapViewActions = null;
+let ownerMapPropertyButton = null;
+let ownerMapLocalAreaButton = null;
+let ownerSurroundingAreaDetails = null;
+let ownerSurroundingAreaControls = null;
 let mapLegendControl = null;
 let mapLegendRestoreControl = null;
 let legendDismissedForSession = false;
@@ -107,6 +124,8 @@ let mapCompassControl = null;
 let compassPanelOpen = false;
 let compassWindRequested = false;
 let compassWindSubscription = null;
+let compassWindSnapshot = null;
+let compassWindAccessibleStatus = "";
 let mobileHeadingSessionActive = false;
 let compassToggleDisplayedAngle = null;
 let topographicStatusNode = null;
@@ -114,6 +133,13 @@ let contourSourceState = "pending";
 let nearbyParcelSourceState = "pending";
 const mapPanelOpenOrder = ["legend"];
 const mobileMapPanels = window.matchMedia("(max-width: 720px)");
+let mapPanelFitResizeObserver = null;
+let mapPanelFitMutationObserver = null;
+const mapPanelFitObservedNodes = new Set();
+let mapPanelFitFrame = null;
+let mapPanelFitChecking = false;
+let mapPanelSafeAreaProbe = null;
+let mapPanelFitViewportSignature = "";
 let layerControlDecorationFrame = null;
 const roadVisualLayersById = new Map();
 const trailVisualLayersById = new Map();
@@ -1115,9 +1141,16 @@ window.matchMedia("(max-width: 720px)").addEventListener("change", refreshTrailP
 window.matchMedia("(pointer: coarse)").addEventListener("change", refreshTrailPresentation);
 mobileMapPanels.addEventListener("change", () => {
   if (mobileMapPanels.matches) retainMostRecentMobilePanel();
+  syncCompassWindDemand();
+  updateCompactCompassWind();
+  scheduleMapPanelFitCheck();
   refreshContourLabels();
   handleCompassViewportChange();
 });
+window.addEventListener("resize", scheduleMapPanelFitCheck, { passive: true });
+window.addEventListener("orientationchange", scheduleMapPanelFitCheck, { passive: true });
+window.visualViewport?.addEventListener("resize", scheduleMapPanelFitCheck, { passive: true });
+window.visualViewport?.addEventListener("scroll", scheduleMapPanelFitCheck, { passive: true });
 document.querySelector(".home-link").addEventListener("click", saveMapPreferences);
 window.addEventListener("pagehide", handlePageHide);
 window.addEventListener("pageshow", handlePageShow);
@@ -1919,7 +1952,11 @@ function applyBoundaryData({ boundaries, corridor }) {
       zoomSnap: 0.5,
     });
   } else if (!hasExplicitMapFocus && hasSavedMapView(savedMapPreferences)) {
-    map.setView(savedMapPreferences.center, savedMapPreferences.zoom);
+    if (activeAudience === "owner") {
+      map.setView(savedMapPreferences.center, savedMapPreferences.zoom, { animate: false });
+    } else {
+      map.setView(savedMapPreferences.center, savedMapPreferences.zoom);
+    }
   } else if (!hasExplicitMapFocus) {
     map.fitBounds(propertyContextBounds(), {
       paddingTopLeft: PROPERTY_BOUNDS_PADDING,
@@ -1930,6 +1967,7 @@ function applyBoundaryData({ boundaries, corridor }) {
   preferencesReady = true;
   saveMapPreferences();
   initialViewReady = true;
+  updateOwnerMapViewActionAvailability();
 }
 
 function finishInitialViewWithoutBoundary() {
@@ -1938,6 +1976,7 @@ function finishInitialViewWithoutBoundary() {
   preferencesReady = true;
   initialViewReady = true;
   saveMapPreferences();
+  updateOwnerMapViewActionAvailability();
 }
 
 function propertyContextBounds(bounds = boundaryLayer.getBounds()) {
@@ -2503,6 +2542,8 @@ function createSoilPopupContent(properties, metadata) {
     && unit.symbol === symbol
     && typeof unit.name === "string"
     && unit.name.trim()
+    && typeof unit.display_title === "string"
+    && unit.display_title.trim()
     && typeof unit.description === "string"
     && unit.description.trim()
     ? unit
@@ -2511,20 +2552,12 @@ function createSoilPopupContent(properties, metadata) {
   const content = document.createElement("div");
   content.className = "map-popup-content map-popup-content--standard soil-popup-content";
   const title = document.createElement("strong");
-  title.textContent = description?.name || `Soil map unit ${symbol || "unknown"}`;
-  const code = document.createElement("span");
-  code.className = "soil-popup-map-unit-code";
-  code.textContent = `${symbol || "Map unit"} · Key ${key || "unavailable"}`;
+  title.textContent = description?.display_title || `Soil area${symbol ? ` ${symbol}` : ""}`;
   const summary = document.createElement("p");
   summary.className = "soil-popup-description";
   summary.textContent = description?.description
-    || "A verified description is unavailable for this map unit.";
-  const footer = document.createElement("small");
-  footer.className = "soil-popup-footer";
-  footer.textContent = description
-    ? `Survey ${survey} · USDA NRCS SSURGO · Generalized map-unit information, not parcel-specific.`
-    : `Survey ${survey || "unspecified"} · Map unit key ${key || symbol || "unavailable"}`;
-  content.append(title, code, summary, footer);
+    || "Description unavailable.";
+  content.append(title, summary);
   return content;
 }
 
@@ -2839,6 +2872,7 @@ function dismissMapLegend({ restoreFocus = false } = {}) {
   }
   installMapLegendRestoreControl();
   if (restoreFocus) mapLegendRestoreControl?.getContainer()?.focus();
+  scheduleMapPanelFitCheck();
 }
 
 function installMapLegendRestoreControl() {
@@ -2877,6 +2911,7 @@ function isMapPanelOpen(panel) {
 function recordMapPanelOpen(panel) {
   removeMapPanelFromOrder(panel);
   mapPanelOpenOrder.push(panel);
+  scheduleMapPanelFitCheck();
 }
 
 function removeMapPanelFromOrder(panel) {
@@ -2886,14 +2921,222 @@ function removeMapPanelFromOrder(panel) {
 
 function closeMobilePanelConflicts(keep) {
   if (!mobileMapPanels.matches) return;
-  if (keep !== "compass") setMapCompassOpen(false);
-  if (keep !== "weather") setMapWeatherOpen(false);
-  if (keep !== "legend" && !legendDismissedForSession) dismissMapLegend();
+  for (const panel of ["legend", "weather", "compass"]) {
+    if (panel === keep || !isMapPanelOpen(panel)) continue;
+    const element = getMapPanelElement(panel);
+    closeMapPanel(panel, { restoreFocus: Boolean(element?.contains(document.activeElement)) });
+  }
 }
 
 function retainMostRecentMobilePanel() {
   const keep = [...mapPanelOpenOrder].reverse().find(isMapPanelOpen);
   if (keep) closeMobilePanelConflicts(keep);
+}
+
+function getMapPanelElement(panel) {
+  if (panel === "legend") return mapLegendControl?.getContainer() || null;
+  if (panel === "weather") return mapWeatherControl?.getContainer().querySelector(".map-weather-panel") || null;
+  if (panel === "compass") return mapCompassControl?.getContainer().querySelector(".map-compass-panel") || null;
+  return null;
+}
+
+function refreshMapPanelFitObservers() {
+  const roots = ["legend", "weather", "compass"]
+    .map(getMapPanelElement)
+    .filter((element) => element?.isConnected);
+  const resizeTargets = new Set(roots);
+  const mapContainer = map.getContainer();
+  if (mapContainer?.isConnected) resizeTargets.add(mapContainer);
+  const weatherContent = mapWeatherControl?.getContainer().querySelector(".map-weather-content");
+  const compassContainer = mapCompassControl?.getContainer();
+  for (const selector of [".map-compass-rose", ".map-compass-readout", ".map-compass-wind-control"]) {
+    const element = compassContainer?.querySelector(selector);
+    if (element) resizeTargets.add(element);
+  }
+  if (weatherContent) resizeTargets.add(weatherContent);
+
+  if (typeof window.ResizeObserver === "function") {
+    mapPanelFitResizeObserver ||= new window.ResizeObserver(scheduleMapPanelFitCheck);
+    for (const element of mapPanelFitObservedNodes) {
+      if (!resizeTargets.has(element) || !element.isConnected) {
+        mapPanelFitResizeObserver.unobserve(element);
+        mapPanelFitObservedNodes.delete(element);
+      }
+    }
+    for (const element of resizeTargets) {
+      if (mapPanelFitObservedNodes.has(element)) continue;
+      mapPanelFitObservedNodes.add(element);
+      mapPanelFitResizeObserver.observe(element);
+    }
+  }
+
+  if (typeof window.MutationObserver === "function") {
+    mapPanelFitMutationObserver ||= new window.MutationObserver(scheduleMapPanelFitCheck);
+    mapPanelFitMutationObserver.disconnect();
+    roots.forEach((element) => mapPanelFitMutationObserver.observe(element, {
+      childList: true, characterData: true, subtree: true,
+    }));
+  }
+  scheduleMapPanelFitCheck();
+}
+
+function scheduleMapPanelFitCheck() {
+  if (mapPanelFitChecking || mapPanelFitFrame !== null) return;
+  mapPanelFitFrame = window.requestAnimationFrame(() => {
+    mapPanelFitFrame = null;
+    fitOpenMapPanels();
+  });
+}
+
+function mapPanelSafeAreaInsets() {
+  if (!mapPanelSafeAreaProbe) {
+    mapPanelSafeAreaProbe = document.createElement("div");
+    mapPanelSafeAreaProbe.setAttribute("aria-hidden", "true");
+    mapPanelSafeAreaProbe.style.cssText = "position:fixed;visibility:hidden;pointer-events:none;top:0;left:0;padding-top:env(safe-area-inset-top);padding-right:env(safe-area-inset-right);padding-bottom:env(safe-area-inset-bottom);padding-left:env(safe-area-inset-left)";
+    document.body.append(mapPanelSafeAreaProbe);
+  }
+  const style = getComputedStyle(mapPanelSafeAreaProbe);
+  return {
+    top: Number.parseFloat(style.paddingTop) || 0,
+    right: Number.parseFloat(style.paddingRight) || 0,
+    bottom: Number.parseFloat(style.paddingBottom) || 0,
+    left: Number.parseFloat(style.paddingLeft) || 0,
+  };
+}
+
+function mapPanelViewportBounds() {
+  const mapRect = map.getContainer().getBoundingClientRect();
+  const visualViewport = window.visualViewport;
+  const visibleLeft = visualViewport ? visualViewport.offsetLeft : 0;
+  const visibleTop = visualViewport ? visualViewport.offsetTop : 0;
+  const visibleRight = visualViewport ? visibleLeft + visualViewport.width : window.innerWidth;
+  const visibleBottom = visualViewport ? visibleTop + visualViewport.height : window.innerHeight;
+  const safe = mapPanelSafeAreaInsets();
+  return {
+    left: Math.max(mapRect.left, visibleLeft) + safe.left + 4,
+    top: Math.max(mapRect.top, visibleTop) + safe.top + 4,
+    right: Math.min(mapRect.right, visibleRight) - safe.right - 4,
+    bottom: Math.min(mapRect.bottom, visibleBottom) - safe.bottom - 4,
+  };
+}
+
+function mapPanelTopControlRects(panelRect) {
+  return [...document.querySelectorAll(".leaflet-top .leaflet-control, .home-link, .location-panel")]
+    .filter((element) => {
+      const style = getComputedStyle(element);
+      if (style.display === "none" || style.visibility === "hidden") return false;
+      const rect = element.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0 && rect.left < panelRect.right && rect.right > panelRect.left;
+    })
+    .map((element) => element.getBoundingClientRect());
+}
+
+function mapPanelRectHasIssue(rect, bounds, obstacles) {
+  if (rect.left < bounds.left || rect.right > bounds.right || rect.top < bounds.top || rect.bottom > bounds.bottom) return true;
+  return obstacles.some((obstacle) => rect.left < obstacle.right + 4
+    && rect.right > obstacle.left - 4
+    && rect.top < obstacle.bottom + 4
+    && rect.bottom > obstacle.top - 4);
+}
+
+function getOpenMapPanelRects() {
+  return ["legend", "weather", "compass"]
+    .filter(isMapPanelOpen)
+    .map((panel) => ({ panel, element: getMapPanelElement(panel) }))
+    .filter(({ element }) => {
+      if (!element?.isConnected) return false;
+      const style = getComputedStyle(element);
+      return style.display !== "none" && style.visibility !== "hidden";
+    })
+    .map(({ panel, element }) => ({ panel, element, rect: element.getBoundingClientRect() }))
+    .filter(({ rect }) => rect.width > 0 && rect.height > 0);
+}
+
+function clearMapPanelFitConstraint(element) {
+  if (!element) return;
+  element.style.removeProperty("--map-panel-fit-max-height");
+  element.classList.remove("map-panel--fit-scroll");
+}
+
+function constrainMapPanelToAvailableHeight(panel, bounds) {
+  const element = getMapPanelElement(panel);
+  if (!element) return;
+  const rect = element.getBoundingClientRect();
+  const obstacles = mapPanelTopControlRects(rect);
+  const topLimit = Math.max(bounds.top, ...obstacles.map((obstacle) => obstacle.bottom + 8));
+  const bottomLimit = Math.min(bounds.bottom, rect.bottom);
+  const availableHeight = Math.max(48, Math.floor(bottomLimit - topLimit));
+  const maxHeight = `${availableHeight}px`;
+  if (element.style.getPropertyValue("--map-panel-fit-max-height") !== maxHeight) {
+    element.style.setProperty("--map-panel-fit-max-height", maxHeight);
+  }
+  element.classList.add("map-panel--fit-scroll");
+}
+
+function closeMapPanel(panel, { restoreFocus = false } = {}) {
+  if (panel === "legend") dismissMapLegend({ restoreFocus });
+  else if (panel === "weather") setMapWeatherOpen(false, { restoreFocus });
+  else if (panel === "compass") setMapCompassOpen(false, { restoreFocus });
+}
+
+function fitOpenMapPanels() {
+  if (mapPanelFitChecking) return;
+  mapPanelFitChecking = true;
+  try {
+    const viewport = window.visualViewport;
+    const signature = [
+      window.innerWidth, window.innerHeight,
+      viewport?.offsetLeft || 0, viewport?.offsetTop || 0,
+      viewport?.width || 0, viewport?.height || 0,
+      ...Object.values(mapPanelSafeAreaInsets()),
+    ].join(":");
+    if (signature !== mapPanelFitViewportSignature) {
+      for (const panel of ["legend", "weather", "compass"]) clearMapPanelFitConstraint(getMapPanelElement(panel));
+      mapPanelFitViewportSignature = signature;
+    }
+
+    const bounds = mapPanelViewportBounds();
+    for (let pass = 0; pass < 3; pass += 1) {
+      const panels = getOpenMapPanelRects();
+      if (!panels.length) return;
+      const obstaclesByPanel = new Map(panels.map(({ panel, rect }) => [panel, mapPanelTopControlRects(rect)]));
+      const overlapping = new Set();
+      for (let index = 0; index < panels.length; index += 1) {
+        const item = panels[index];
+        if (mapPanelRectHasIssue(item.rect, bounds, obstaclesByPanel.get(item.panel))) overlapping.add(item.panel);
+        for (let otherIndex = index + 1; otherIndex < panels.length; otherIndex += 1) {
+          const other = panels[otherIndex];
+          if (item.rect.left < other.rect.right - 2 && item.rect.right > other.rect.left + 2
+              && item.rect.top < other.rect.bottom - 2 && item.rect.bottom > other.rect.top + 2) {
+            overlapping.add(item.panel);
+            overlapping.add(other.panel);
+          }
+        }
+      }
+      if (!overlapping.size) {
+        for (const { element } of panels) {
+          if (element.scrollHeight <= element.clientHeight + 1) clearMapPanelFitConstraint(element);
+        }
+        return;
+      }
+
+      const activeOrder = mapPanelOpenOrder.filter(isMapPanelOpen);
+      const newest = activeOrder.at(-1) || panels.at(-1).panel;
+      const oldest = activeOrder.find((panel) => panel !== newest);
+      if (oldest) {
+        const element = getMapPanelElement(oldest);
+        const restoreFocus = Boolean(element?.contains(document.activeElement));
+        closeMapPanel(oldest, { restoreFocus });
+        continue;
+      }
+
+      const keep = panels.find(({ panel }) => panel === newest) || panels.at(-1);
+      constrainMapPanelToAvailableHeight(keep.panel, bounds);
+      break;
+    }
+  } finally {
+    mapPanelFitChecking = false;
+  }
 }
 
 function installMapWeatherControl() {
@@ -2944,24 +3187,28 @@ function installMapWeatherControl() {
   placeMapPanelControls();
 }
 
-function setMapWeatherOpen(open) {
+function setMapWeatherOpen(open, { restoreFocus = false } = {}) {
   weatherPanelOpen = Boolean(open && mapWeatherControl);
   if (!mapWeatherControl) {
     removeMapPanelFromOrder("weather");
     return;
   }
   const container = mapWeatherControl.getContainer();
-  container.querySelector(".map-weather-panel").hidden = !weatherPanelOpen;
+  const panel = container.querySelector(".map-weather-panel");
+  panel.hidden = !weatherPanelOpen;
   const toggle = container.querySelector(".map-weather-toggle");
   toggle.hidden = weatherPanelOpen;
   toggle.setAttribute("aria-expanded", String(weatherPanelOpen));
   mapWeatherView.setVisible(weatherPanelOpen);
   if (weatherPanelOpen) {
+    clearMapPanelFitConstraint(panel);
     recordMapPanelOpen("weather");
     closeMobilePanelConflicts("weather");
   } else {
     removeMapPanelFromOrder("weather");
+    if (restoreFocus && toggle.isConnected) toggle.focus();
   }
+  scheduleMapPanelFitCheck();
 }
 
 function placeMapPanelControls() {
@@ -2971,6 +3218,7 @@ function placeMapPanelControls() {
   if (legend?.isConnected && weather?.isConnected) legend.before(weather);
   if (weather?.isConnected && compass?.isConnected) weather.before(compass);
   else if (legend?.isConnected && compass?.isConnected) legend.before(compass);
+  refreshMapPanelFitObservers();
 }
 
 function mapCompassRoseArtwork() {
@@ -3036,7 +3284,7 @@ function installMapCompassControl() {
     toggle.setAttribute("aria-controls", "map-compass-panel");
     toggle.setAttribute("aria-expanded", "false");
     toggle.title = "Compass";
-    toggle.innerHTML = '<svg class="map-compass-toggle-rose" viewBox="0 0 40 32" aria-hidden="true"><g class="map-compass-toggle-heading" aria-hidden="true"><g class="map-compass-toggle-artwork" transform="translate(0 6)"><path class="map-compass-toggle-arrow" d="M20 1.8 26.5 17.1 21.15 15.4 20 18.2 18.85 15.4 13.5 17.1Z"/><path class="map-compass-toggle-highlight" d="M19.25 5.2c.25 2.35.44 4.54.48 6.76"/><circle class="map-compass-toggle-hub" cx="20" cy="17.2" r="1.45"/></g></g></svg>';
+    toggle.innerHTML = '<svg class="map-compass-toggle-rose" viewBox="0 0 40 32" aria-hidden="true"><g class="map-compass-toggle-wind" visibility="hidden" aria-hidden="true"><path class="map-compass-toggle-wind-head" d="M17 9.3 20 5.5 23 9.3"/><path class="map-compass-toggle-wind-shaft" d="M20 9.8V15.5M20 17.5V24.5"/></g><g class="map-compass-toggle-heading" aria-hidden="true"><g class="map-compass-toggle-artwork" transform="translate(0 6)"><path class="map-compass-toggle-arrow" d="M20 1.8 26.5 17.1 21.15 15.4 20 18.2 18.85 15.4 13.5 17.1Z"/><path class="map-compass-toggle-highlight" d="M19.25 5.2c.25 2.35.44 4.54.48 6.76"/><circle class="map-compass-toggle-hub" cx="20" cy="17.2" r="1.45"/></g></g></svg>';
 
     const panel = L.DomUtil.create("section", "map-compass-panel", container);
     panel.id = "map-compass-panel";
@@ -3150,6 +3398,14 @@ function installMapCompassControl() {
       if (compassPanelOpen && mobileMapPanels.matches && !gesture.moved && distance <= 8 &&
           !gesture.multiPointer && pointOnCompassSurface(event.clientX, event.clientY)) {
         setMapCompassOpen(false, { restoreFocus: true });
+        // The browser may move focus to the map after pointerup; restore only
+        // if that follow-up action left focus on the page or map container.
+        window.requestAnimationFrame(() => {
+          if (!compassPanelOpen && toggle.isConnected &&
+              (document.activeElement === document.body || document.activeElement === map.getContainer())) {
+            toggle.focus();
+          }
+        });
       }
     };
     const pointerCancel = (event) => {
@@ -3188,7 +3444,10 @@ function installMapCompassControl() {
     });
     windToggle.addEventListener("change", () => {
       compassWindRequested = windToggle.checked;
+      compassWindAccessibleStatus = compassWindRequested ? " · Wind loading" : "";
       syncCompassWindDemand();
+      updateMinimizedCompassHeading();
+      scheduleMapPanelFitCheck();
     });
     close.addEventListener("click", () => setMapCompassOpen(false, { restoreFocus: true }));
     container.addEventListener("keydown", (event) => {
@@ -3227,6 +3486,7 @@ function setMapCompassOpen(open, {
   syncCompassWindDemand();
 
   if (compassPanelOpen) {
+    clearMapPanelFitConstraint(panel);
     recordMapPanelOpen("compass");
     closeMobilePanelConflicts("compass");
     syncHeadingLifecycle();
@@ -3253,13 +3513,17 @@ function setMapCompassOpen(open, {
         : container.querySelector(".map-compass-close");
       focusTarget?.focus();
     }
+    updateCompactCompassWind();
+    scheduleMapPanelFitCheck();
     return;
   }
 
   removeMapPanelFromOrder("compass");
   syncHeadingLifecycle();
   updateMinimizedCompassHeading();
+  updateCompactCompassWind();
   if (restoreFocus && toggle.isConnected) toggle.focus();
+  scheduleMapPanelFitCheck();
 }
 
 function clearCompassWindDisplay(container = mapCompassControl?.getContainer()) {
@@ -3268,6 +3532,9 @@ function clearCompassWindDisplay(container = mapCompassControl?.getContainer()) 
   const readout = container.querySelector(".map-compass-wind-readout");
   const source = container.querySelector(".map-compass-wind-source");
   const refreshStatus = container.querySelector(".map-compass-wind-refresh-status");
+  const compactArrow = container.querySelector(".map-compass-toggle-wind");
+  compassWindSnapshot = null;
+  compassWindAccessibleStatus = "";
   arrow?.setAttribute("visibility", "hidden");
   arrow?.removeAttribute("transform");
   arrow?.removeAttribute("data-travel-bearing");
@@ -3283,10 +3550,29 @@ function clearCompassWindDisplay(container = mapCompassControl?.getContainer()) 
     refreshStatus.textContent = "";
     refreshStatus.hidden = true;
   }
+  compactArrow?.setAttribute("visibility", "hidden");
+  compactArrow?.removeAttribute("transform");
 }
 
 function renderCompassWindSnapshot(snapshot) {
-  if (!compassPanelOpen || !compassWindRequested || !mapCompassControl) return;
+  if (!compassWindRequested || !mapCompassControl) return;
+  compassWindSnapshot = snapshot;
+  const isCurrentDirectional = snapshot?.state === "current"
+    && Number.isFinite(snapshot.speedMph)
+    && snapshot.speedMph > 0
+    && Boolean(snapshot.directionFrom)
+    && Number.isFinite(snapshot.travelBearing);
+  compassWindAccessibleStatus = isCurrentDirectional
+    ? ""
+    : snapshot?.state === "current" && snapshot.speedMph === 0
+      ? " · Wind calm"
+      : snapshot?.loading && snapshot?.state === "unavailable"
+        ? " · Wind loading"
+        : " · Wind unavailable";
+  updateCompactCompassWind();
+  updateMinimizedCompassHeading();
+
+  if (!compassPanelOpen) return;
   const container = mapCompassControl.getContainer();
   const arrow = container.querySelector(".compass-wind-needle");
   const readout = container.querySelector(".map-compass-wind-readout");
@@ -3340,6 +3626,7 @@ function syncCompassWindDemand() {
     compassWindSubscription?.destroy();
     compassWindSubscription = null;
     clearCompassWindDisplay();
+    updateMinimizedCompassHeading();
     return;
   }
   if (!mapCompassControl) return;
@@ -3351,7 +3638,41 @@ function syncCompassWindDemand() {
     }
     compassWindSubscription = subscribe.call(window.PropertyWeather, renderCompassWindSnapshot);
   }
-  compassWindSubscription.setVisible(compassPanelOpen && !document.hidden);
+  const windVisible = (compassPanelOpen || mobileMapPanels.matches)
+    && !document.hidden
+    && !headingPipeline.pageSuspended;
+  compassWindSubscription.setVisible(windVisible);
+  updateCompactCompassWind();
+}
+
+function updateCompactCompassWind() {
+  const container = mapCompassControl?.getContainer();
+  const arrow = container?.querySelector(".map-compass-toggle-wind");
+  if (!arrow) return;
+  const snapshot = compassWindSnapshot;
+  const visible = Boolean(
+    compassWindRequested
+    && mobileMapPanels.matches
+    && !compassPanelOpen
+    && !document.hidden
+    && !headingPipeline.pageSuspended
+    && snapshot?.state === "current"
+    && Number.isFinite(snapshot.speedMph)
+    && snapshot.speedMph > 0
+    && snapshot.directionFrom
+    && Number.isFinite(snapshot.travelBearing),
+  );
+  arrow.setAttribute("visibility", visible ? "visible" : "hidden");
+  if (visible) {
+    const bearing = normalizeAngle(snapshot.travelBearing);
+    if (arrow.getAttribute("data-travel-bearing") !== String(bearing)) {
+      arrow.setAttribute("transform", `rotate(${bearing} 20 16)`);
+      arrow.setAttribute("data-travel-bearing", String(bearing));
+    }
+  } else {
+    arrow.removeAttribute("transform");
+    arrow.removeAttribute("data-travel-bearing");
+  }
 }
 
 function activateMobileHeadingSession() {
@@ -3419,13 +3740,16 @@ function updateMinimizedCompassHeading(heading = getFreshHeading()) {
   }
 
   const status = minimizedCompassStatus(isLive ? heading : null);
+  const accessibleStatus = compassWindRequested ? compassWindAccessibleStatus : "";
   toggle.dataset.headingState = isLive
     ? "live"
     : mobileHeadingSessionActive && !mobileMapPanels.matches
       ? "inactive"
       : "unavailable";
-  toggle.setAttribute("aria-label", `Open compass — ${status}`);
-  toggle.title = `Compass · ${status}`;
+  const ariaLabel = `Open compass — ${status}${accessibleStatus}`;
+  const title = `Compass · ${status}${accessibleStatus}`;
+  if (toggle.getAttribute("aria-label") !== ariaLabel) toggle.setAttribute("aria-label", ariaLabel);
+  if (toggle.title !== title) toggle.title = title;
 }
 
 function setCompassUnavailableMessage(message) {
@@ -4327,6 +4651,7 @@ function handleHeadingFreshnessTimeout() {
 }
 
 function handleHeadingVisibilityChange() {
+  syncCompassWindDemand();
   if (document.visibilityState === "hidden") {
     headingPipeline.awaitingFreshEventAfterResume = true;
     window.clearTimeout(headingPipeline.freshnessTimeout);
@@ -4832,8 +5157,111 @@ function installLayerControlHeadings(control) {
   mapTypeHeading.textContent = "Map Type";
   baseLayers.prepend(mapTypeHeading);
   installHistoricalImageryPicker(baseLayers);
+  if (activeAudience === "owner") installOwnerMapViewActions(overlays);
   appendGroup("Points", definitions.filter((entry) => entry.group !== "80-terrain"), overlays);
-  appendGroup("Layers", definitions.filter((entry) => entry.group === "80-terrain"), overlays);
+  const surroundingKeys = activeAudience === "owner"
+    ? new Set(OWNER_SURROUNDING_AREA_LAYER_KEYS)
+    : new Set();
+  appendGroup(
+    "Layers",
+    definitions.filter((entry) => entry.group === "80-terrain" && !surroundingKeys.has(entry.key)),
+    overlays,
+  );
+  if (activeAudience === "owner") installOwnerSurroundingAreaSection(overlays, definitions, labels);
+}
+
+function installOwnerMapViewActions(overlays) {
+  if (!ownerMapViewActions) {
+    ownerMapViewActions = document.createElement("section");
+    ownerMapViewActions.className = "owner-map-view-actions";
+    ownerMapViewActions.setAttribute("role", "group");
+    ownerMapViewActions.setAttribute("aria-label", "Map view");
+
+    const heading = document.createElement("div");
+    heading.className = "owner-map-view-heading";
+    heading.textContent = "View";
+
+    const buttons = document.createElement("div");
+    buttons.className = "owner-map-view-buttons";
+
+    ownerMapPropertyButton = document.createElement("button");
+    ownerMapPropertyButton.className = "owner-map-view-button";
+    ownerMapPropertyButton.type = "button";
+    ownerMapPropertyButton.textContent = "Property";
+    ownerMapPropertyButton.addEventListener("click", (event) => handleOwnerMapViewAction(event, "property"));
+
+    ownerMapLocalAreaButton = document.createElement("button");
+    ownerMapLocalAreaButton.className = "owner-map-view-button";
+    ownerMapLocalAreaButton.type = "button";
+    ownerMapLocalAreaButton.textContent = "Local area";
+    ownerMapLocalAreaButton.addEventListener("click", (event) => handleOwnerMapViewAction(event, "local"));
+
+    buttons.append(ownerMapPropertyButton, ownerMapLocalAreaButton);
+    ownerMapViewActions.append(heading, buttons);
+    L.DomEvent.disableClickPropagation(ownerMapViewActions);
+  }
+  updateOwnerMapViewActionAvailability();
+  overlays.append(ownerMapViewActions);
+}
+
+function updateOwnerMapViewActionAvailability() {
+  const disabled = !initialViewReady;
+  if (ownerMapPropertyButton) ownerMapPropertyButton.disabled = disabled;
+  if (ownerMapLocalAreaButton) ownerMapLocalAreaButton.disabled = disabled;
+}
+
+function handleOwnerMapViewAction(event, view) {
+  event.preventDefault();
+  event.stopPropagation();
+  if (activeAudience !== "owner" || !initialViewReady) return;
+
+  map.stop();
+  if (view === "local") {
+    const bounds = L.latLngBounds(
+      [OWNER_LOCAL_AREA_BOUNDS.south, OWNER_LOCAL_AREA_BOUNDS.west],
+      [OWNER_LOCAL_AREA_BOUNDS.north, OWNER_LOCAL_AREA_BOUNDS.east],
+    );
+    map.fitBounds(bounds, { ...OWNER_LOCAL_AREA_FIT_OPTIONS, animate: false });
+  } else if (boundaryLayer.getBounds().isValid()) {
+    map.fitBounds(propertyContextBounds(), {
+      paddingTopLeft: PROPERTY_BOUNDS_PADDING,
+      paddingBottomRight: PROPERTY_BOUNDS_PADDING,
+      maxZoom: 18,
+      animate: false,
+    });
+  } else {
+    map.setView([PROPERTY_REFERENCE_LAT, PROPERTY_REFERENCE_LON], 17);
+  }
+
+  layerControl.collapse();
+  layerControl.getContainer().querySelector(".leaflet-control-layers-toggle")?.focus({ preventScroll: true });
+}
+
+function installOwnerSurroundingAreaSection(overlays, definitions, labels) {
+  if (!ownerSurroundingAreaDetails) {
+    ownerSurroundingAreaDetails = document.createElement("details");
+    ownerSurroundingAreaDetails.className = "owner-surrounding-area";
+
+    const summary = document.createElement("summary");
+    summary.textContent = "Surrounding area";
+
+    ownerSurroundingAreaControls = document.createElement("div");
+    ownerSurroundingAreaControls.className = "owner-surrounding-area-controls";
+
+    const note = document.createElement("p");
+    note.className = "owner-surrounding-area-note";
+    note.textContent = "Parcel and soil detail covers the property vicinity.";
+
+    ownerSurroundingAreaDetails.append(summary, ownerSurroundingAreaControls, note);
+  }
+
+  const labelsToMove = OWNER_SURROUNDING_AREA_LAYER_KEYS
+    .map((key) => definitions.find((entry) => entry.key === key))
+    .filter(Boolean)
+    .map((entry) => labels.get(entry.label))
+    .filter(Boolean);
+  ownerSurroundingAreaControls.replaceChildren(...labelsToMove);
+  overlays.append(ownerSurroundingAreaDetails);
 }
 
 function installHistoricalImageryPicker(baseLayers) {
@@ -5088,6 +5516,7 @@ function resetMapToDefaults() {
   map.closePopup();
   selectHistoricalImageryYear(DEFAULT_IMAGERY_YEAR, { persist: false });
   setHistoricalImagerySectionOpen(false);
+  if (ownerSurroundingAreaDetails) ownerSurroundingAreaDetails.open = false;
 
   getAudienceLayerDefinitions({ panelOnly: true }).forEach((definition) => {
     const layer = definition.getLayer();
@@ -5097,10 +5526,12 @@ function resetMapToDefaults() {
   });
 
   if (boundaryLayer.getBounds().isValid()) {
+    map.stop();
     map.fitBounds(propertyContextBounds(), {
       paddingTopLeft: PROPERTY_BOUNDS_PADDING,
       paddingBottomRight: PROPERTY_BOUNDS_PADDING,
       maxZoom: 18,
+      animate: false,
     });
   }
   suppressPreferencePersistence = restorePreferenceSuppression;
@@ -5158,6 +5589,7 @@ function handleMapViewChangeStart() {
 function handlePageHide() {
   saveMapPreferences();
   headingPipeline.pageSuspended = true;
+  syncCompassWindDemand();
   headingPipeline.awaitingFreshEventAfterResume = true;
   window.clearTimeout(headingPipeline.freshnessTimeout);
   headingPipeline.freshnessTimeout = null;
@@ -5200,6 +5632,7 @@ function handlePageHide() {
 
 function handlePageShow(event) {
   headingPipeline.pageSuspended = false;
+  syncCompassWindDemand();
   if (event.persisted && latestPosition && watchId === null && navigator.geolocation) {
     startLocationWatch();
   }

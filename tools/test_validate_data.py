@@ -188,6 +188,19 @@ class ValidateDataTests(unittest.TestCase):
             mapping_errors,
         )
 
+    def test_soil_display_title_is_required(self) -> None:
+        def mutate(root: Path) -> None:
+            path = root / "data" / "terrain" / "soil-descriptions.json"
+            data = json.loads(path.read_text(encoding="utf-8"))
+            del data["map_units"]["295867"]["display_title"]
+            path.write_text(json.dumps(data), encoding="utf-8")
+
+        errors = self.validate_broken_copy(mutate)
+        self.assertTrue(
+            any("map unit 295867 needs a non-empty display_title" in error for error in errors),
+            errors,
+        )
+
     def test_non_placeholder_cam_site_positions_fail_informatively(self) -> None:
         def mutate(root: Path) -> None:
             path = root / "data" / "cams" / "cam-sites.geojson"

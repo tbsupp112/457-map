@@ -1,6 +1,6 @@
 "use strict";
 
-const DATA_CACHE_VERSION = "20261124-2";
+const DATA_CACHE_VERSION = "20261208-5";
 let openRouteDetails = null;
 
 const homeWeatherContent = document.getElementById("home-weather-content");

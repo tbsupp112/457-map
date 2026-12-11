@@ -91,8 +91,12 @@ const invalid={isValid:()=>false};assert.equal(context.propertyContextBounds(inv
             capture_output=True, text=True, timeout=20,
         )
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertEqual(2, self.app.count("map.fitBounds(propertyContextBounds(),"))
-        self.assertIn("map.setView(savedMapPreferences.center, savedMapPreferences.zoom)", self.app)
+        self.assertEqual(3, self.app.count("map.fitBounds(propertyContextBounds(),"))
+        self.assertIn(
+            "map.setView(savedMapPreferences.center, savedMapPreferences.zoom, { animate: false });",
+            self.app,
+        )
+        self.assertIn("map.setView(savedMapPreferences.center, savedMapPreferences.zoom);", self.app)
 
     def test_route_focus_unions_every_member_segment(self) -> None:
         route_focus = re.search(

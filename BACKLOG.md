@@ -10,7 +10,12 @@ This page tracks the owner checks that remain for the published map. Historical 
 
 - **Map geometry and marker ordering:** On phone and desktop, confirm the parcel outline and terrain layers line up, contours appear with Topographic, and feature taps remain usable with overlays enabled. Pins must draw above the location dot, while its accuracy circle stays below map features; parcel interiors are interactive only when Nearby parcels is enabled.
 
-- **Soil map-unit descriptions:** On phone and desktop, check the names, concise descriptions, survey/key and NRCS source note for all three units; both BeE polygons should share one description. Confirm unknown enrichment falls back safely, the layer still turns off and resets, and nearby parcel/feature tap precedence remains intact.
+- **Soil map-unit descriptions:** On phone and desktop, check the three practical titles and descriptions, identical BeE copy, and neutral fallback; no popup should show keys, survey codes, NRCS acronyms, or source footer. Confirm safe text rendering, no overflow, unchanged polygons and layer off/reset behavior.
+
+- **Compass touch focus:** On a phone, confirm opening the compass by touch does not show a green focus ring; tapping empty space inside the rose minimizes it. With a keyboard, confirm the rose has a visible focus indicator and can be activated, dismissed with Escape, and returns focus appropriately.
+- **Compact compass wind and panel fit:** On a phone, enable Show wind, minimize the compass, then open Weather and Legend; confirm the teal wind arrow stays visible and north-up while the facing arrow follows the phone. On a short screen, confirm scrolling an expanded panel does not zoom the map.
+
+- **Owner local-area view:** On phone and desktop, confirm Local area shows Fourth Lake, Route 9N, and the nearby Hudson context; Property and reset return to the property framing. Keep the chosen basemap, imagery year, and enabled layers through both view actions; confirm Nearby parcels and Soil map units stay under the keyboard/touch accessible collapsed Surrounding area section.
 
 - **Outdoor guidance tint:** In daylight, confirm the perimeter tint remains visible through a full turn, especially at 180°, and that the locked state and Reduce Motion setting remain clear while the guidance pill is readable.
 

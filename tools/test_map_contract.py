@@ -317,7 +317,7 @@ assert.equal(context.contourLabelGroup.markers[0].options.icon.html,'<span>251 m
         self.assertIn('rose.setAttribute("aria-label", "Minimize compass");', app)
         self.assertIn('document.activeElement === close || document.activeElement === document.body;', app)
         self.assertIn(".map-compass-rose:focus { outline: none; }", styles)
-        self.assertIn(".map-compass-rose:focus .compass-rose-focus-ring", styles)
+        self.assertIn(".map-compass-rose:focus-visible .compass-rose-focus-ring", styles)
         self.assertIn('event.key !== "Enter" && event.key !== " "', app)
         self.assertIn("gesture.multiPointer", app)
         self.assertIn("distance > 8", app)
@@ -342,14 +342,19 @@ assert.equal(context.contourLabelGroup.markers[0].options.icon.html,'<span>251 m
         install = app[app.index("function installMapCompassControl()"):app.index("function setMapCompassOpen(")]
         minimized_start = install.index("toggle.innerHTML =")
         minimized_end = install.index(";", minimized_start)
-        self.assertNotIn("compass-wind", install[minimized_start:minimized_end], "minimized Option A remains only the facing arrow")
+        minimized_icon = install[minimized_start:minimized_end]
+        self.assertIn('class="map-compass-toggle-wind"', minimized_icon)
+        self.assertLess(minimized_icon.index('class="map-compass-toggle-wind"'), minimized_icon.index('class="map-compass-toggle-heading"'))
+        self.assertIn('class="map-compass-toggle-wind-head" d="M17 9.3 20 5.5 23 9.3"', minimized_icon)
+        self.assertIn('class="map-compass-toggle-wind-shaft" d="M20 9.8V15.5M20 17.5V24.5"', minimized_icon, "compact wind uses an open head and one visible shaft gap")
         self.assertIn('windToggle.type = "checkbox";', install)
         self.assertIn('windToggle.setAttribute("aria-describedby", "map-compass-wind-help");', install)
         self.assertIn('windHelp.textContent = "Dashed arrow points where the wind travels.";', install)
         self.assertIn("windToggle.addEventListener(\"change\"", install)
 
         render = app[app.index("function renderCompassWindSnapshot("):app.index("function syncCompassWindDemand(")]
-        self.assertIn("if (!compassPanelOpen || !compassWindRequested", render)
+        self.assertIn("if (!compassWindRequested || !mapCompassControl) return", render)
+        self.assertIn("if (!compassPanelOpen) return", render)
         self.assertIn("snapshot.travelBearing", render)
         self.assertIn("Wind observation is old", render)
         self.assertIn("Direction unavailable", render)
@@ -357,7 +362,11 @@ assert.equal(context.contourLabelGroup.markers[0].options.icon.html,'<span>251 m
         demand = app[app.index("function syncCompassWindDemand("):app.index("function activateMobileHeadingSession(")]
         self.assertIn("createWindSubscription", demand)
         self.assertIn("compassWindSubscription?.destroy()", demand)
-        self.assertIn("setVisible(compassPanelOpen && !document.hidden)", demand)
+        self.assertIn("(compassPanelOpen || mobileMapPanels.matches)", demand)
+        self.assertIn("!headingPipeline.pageSuspended", demand)
+        self.assertIn("setVisible(windVisible)", demand)
+        self.assertIn("!compassPanelOpen", demand)
+        self.assertIn("!document.hidden", demand)
 
         self.assertIn("function windSnapshot(now = Date.now())", weather)
         self.assertIn("function createWindSubscription(onSnapshot)", weather)
@@ -365,6 +374,24 @@ assert.equal(context.contourLabelGroup.markers[0].options.icon.html,'<span>251 m
         self.assertIn("function scheduleRefresh()", weather)
         self.assertIn("stroke-dasharray: 5 3.25", styles)
         self.assertIn("stroke: #59d9d4", styles)
+        self.assertIn(".map-compass-toggle-wind path", styles)
+
+    def test_map_panel_fit_uses_actual_panels_and_coalesces_layout_updates(self) -> None:
+        app = (ROOT / "app.js").read_text(encoding="utf-8")
+        styles = (ROOT / "styles.css").read_text(encoding="utf-8")
+        fit = app[app.index("function fitOpenMapPanels()"):app.index("function installMapWeatherControl(")]
+        self.assertIn("getOpenMapPanelRects()", fit)
+        self.assertIn("mapPanelViewportBounds()", fit)
+        self.assertIn("mapPanelTopControlRects", fit)
+        self.assertIn("const oldest = activeOrder.find((panel) => panel !== newest)", fit)
+        self.assertIn("closeMapPanel(oldest", fit)
+        self.assertIn("constrainMapPanelToAvailableHeight(keep.panel, bounds)", fit)
+        self.assertIn("new window.ResizeObserver(scheduleMapPanelFitCheck)", app)
+        self.assertIn("new window.MutationObserver(scheduleMapPanelFitCheck)", app)
+        self.assertIn("window.visualViewport?.addEventListener(\"resize\", scheduleMapPanelFitCheck", app)
+        self.assertIn("window.addEventListener(\"orientationchange\", scheduleMapPanelFitCheck", app)
+        self.assertIn("max-height: var(--map-panel-fit-max-height", styles)
+        self.assertIn(".map-panel--fit-scroll", styles)
 
     @unittest.skipUnless(shutil.which("node"), "Node.js is required for gesture runtime checks")
     def test_compass_release_and_delayed_click_reject_invalid_gestures(self) -> None:
@@ -385,8 +412,19 @@ const readout = new Element(true, {left:0,top:210,right:200,bottom:240});
 const outside = new Element(false, {});
 const mobileMapPanels = {matches:true};
 let compassPanelOpen = true, closes = 0;
-function setMapCompassOpen(open) { compassPanelOpen = open; if (!open) closes++; }
-const window = {addEventListener(type, handler) { handlers.set(type, handler); }};
+const scheduledFrames = [];
+const document = {body:{},activeElement:null};
+const mapContainer = {};
+const map = {getContainer() { return mapContainer; }};
+const toggle = {isConnected:true,focus() { document.activeElement = this; }};
+function setMapCompassOpen(open, options={}) {
+  compassPanelOpen = open;
+  if (!open) { closes++; if (options.restoreFocus) toggle.focus(); }
+}
+const window = {
+  addEventListener(type, handler) { handlers.set(type, handler); },
+  requestAnimationFrame(callback) { scheduledFrames.push(callback); },
+};
 function event(pointerId=1, x=100, y=100, target=rose) {
   return {pointerId,clientX:x,clientY:y,target,detail:1,type:'click',
     preventDefault(){this.prevented=true;},stopPropagation(){},stopImmediatePropagation(){this.stopped=true;}};
@@ -396,6 +434,9 @@ function emit(type, e) { handlers.get(type)(e); }
         checks = r"""
 emit('pointerdown', event()); emit('pointerup', event());
 assert.equal(closes, 1); assert.equal(compassPanelOpen, false);
+document.activeElement = mapContainer; // model the browser's post-pointer focus move
+scheduledFrames.shift()();
+assert.equal(document.activeElement, toggle, 'deferred focus restores only after the browser moves focus to the map');
 setTimeout(() => {
   const click = event(1,100,100,outside);
   emit('click', click);
@@ -596,6 +637,37 @@ console.log(JSON.stringify(createAspectCompassSectors(entries)));
         self.assertEqual((width / 2, height / 2), (anchor_x, anchor_y))
         self.assertIn("pane: MAP_PANES.buildings", app)
         self.assertIn("zIndexOffset: -1000", app)
+
+    def test_owner_local_area_is_a_presentation_only_extension(self) -> None:
+        app = (ROOT / "app.js").read_text(encoding="utf-8")
+        styles = (ROOT / "styles.css").read_text(encoding="utf-8")
+
+        self.assertIn("const OWNER_LOCAL_AREA_BOUNDS = Object.freeze({", app)
+        for bound in (
+            "south: 43.350,",
+            "west: -73.867,",
+            "north: 43.367,",
+            "east: -73.817,",
+        ):
+            self.assertIn(bound, app)
+        self.assertIn(
+            'const OWNER_SURROUNDING_AREA_LAYER_KEYS = Object.freeze(["soils", "nearbyParcels"]);',
+            app,
+        )
+        self.assertIn('if (activeAudience === "owner") installOwnerMapViewActions(overlays);', app)
+        self.assertIn('if (activeAudience === "owner") installOwnerSurroundingAreaSection(overlays, definitions, labels);', app)
+        self.assertIn('map.setView(savedMapPreferences.center, savedMapPreferences.zoom, { animate: false });', app)
+        self.assertIn("ownerSurroundingAreaControls.replaceChildren(...labelsToMove);", app)
+        self.assertIn('summary.textContent = "Surrounding area";', app)
+        self.assertIn('note.textContent = "Parcel and soil detail covers the property vicinity.";', app)
+        self.assertIn('ownerSurroundingAreaDetails.open = false;', app)
+        self.assertIn("propertyContextBounds()", app)
+        self.assertIn("map.fitBounds(bounds, { ...OWNER_LOCAL_AREA_FIT_OPTIONS, animate: false });", app)
+        self.assertNotRegex(app, r'key:\s*"localArea"|sources:\s*\["localArea"\]')
+        self.assertIn('ownerMapLocalAreaButton.textContent = "Local area";', app)
+        self.assertIn('ownerMapPropertyButton.textContent = "Property";', app)
+        self.assertIn(".owner-map-view-button:focus-visible", styles)
+        self.assertRegex(styles, r"\.owner-map-view-button,\s*\.owner-surrounding-area > summary\s*\{\s*min-height:\s*42px;")
 
 
 if __name__ == "__main__":
